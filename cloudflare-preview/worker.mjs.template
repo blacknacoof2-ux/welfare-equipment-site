@@ -1,4 +1,5 @@
 import handler from './.open-next/worker.js';
+import { handleIntake, intakePath } from './cloudflare-preview/intake-form.mjs';
 import { previewDecision } from './cloudflare-preview/preview-policy.mjs';
 
 function previewHeaders(headers = {}) {
@@ -29,6 +30,8 @@ export default {
   async fetch(request, env, ctx) {
     const pathname = new URL(request.url).pathname;
     if (pathname === '/internal/bridge-probe' && request.method === 'GET' && !new URL(request.url).search) return bridgeProbe(request, env);
+    // Only the exact consultation path may bypass the read-only preview policy.
+    if (pathname === intakePath) return handleIntake(request, env);
     const decision = previewDecision(request.method, pathname);
     if (decision !== 200) {
       return new Response(request.method === 'HEAD' ? null : 'Preview route unavailable', {
