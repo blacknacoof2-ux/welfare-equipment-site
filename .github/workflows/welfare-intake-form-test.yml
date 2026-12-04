@@ -18,3 +18,17 @@ jobs:
         with:
           node-version: '22'
       - run: node --check cloudflare-preview/intake-form.mjs && node cloudflare-preview/intake-form.test.mjs
+
+  full-worker-mock:
+    if: github.ref == 'refs/heads/feat/welfare-intake-form-v1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Build and exercise local Worker with mock CRM only
+        run: node cloudflare-preview/build-only.mjs --local-check
