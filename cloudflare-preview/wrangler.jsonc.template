@@ -14,5 +14,12 @@
     "run_worker_first": true,
     "html_handling": "none",
     "not_found_handling": "none"
-  }
+  },
+  "services": [
+    {
+      "binding": "CRM_BRIDGE",
+      "service": "atomcare-welfare-v2",
+      "entrypoint": "WelfareIntakeBridge"
+    }
+  ]
 }
