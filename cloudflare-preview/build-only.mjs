@@ -23,7 +23,8 @@ if (mode === '--upload-only') {
   assert.equal(report.status,'BUILD_DRY_RUN_LOCAL_RUNTIME_PASS');
   assert.equal(report.mode,'--cloudflare-build');
   assert.equal(report.commitSha,commitSha);
-  assert.equal(report.runtimeChecks,31);
+  assert.equal(report.runtimeChecks,37);
+  assert.equal(report.intakeMockChecks,6);
   assert.equal(report.bridgeMockChecks,5);
   assert.equal(report.remoteUpload,false);
   assert.equal(report.remoteDeployment,false);
@@ -55,7 +56,7 @@ if (mode === '--upload-only') {
 const pkg = readJson('package.json');
 if (pkg.name !== 'welfare-equipment-site' || pkg.dependencies.next !== '16.4.0') throw Error('Wrong repository or baseline');
 if (process.versions.node.split('.')[0] !== '22') throw Error('Node 22 required');
-if (process.env.GITHUB_REF_NAME && process.env.GITHUB_REF_NAME !== 'feat/welfare-cloudflare-preview') throw Error('Wrong CI branch');
+if (process.env.GITHUB_REF_NAME && !['feat/welfare-cloudflare-preview','feat/welfare-intake-form-v1'].includes(process.env.GITHUB_REF_NAME)) throw Error('Wrong CI branch');
 for (const name of readdirSync('.')) {
   if ((name.startsWith('.env') && name !== '.env.example') || name.startsWith('.dev.vars')) throw Error('Use a clean clone without environment files');
 }
@@ -74,6 +75,7 @@ if (guard.name !== 'atomcare-welfare-site-preview' || guard.workers_dev !== fals
 assert.deepEqual(guard.services,expectedService);
 assert.deepEqual(Object.keys(guard).sort(),['assets','compatibility_date','compatibility_flags','main','name','preview_urls','workers_dev','services'].sort());
 run(process.execPath,['cloudflare-preview/preview-policy.test.mjs']);
+run(process.execPath,['cloudflare-preview/intake-form.test.mjs']);
 run(npm,['ci','--no-audit','--no-fund']);
 // Run #1 showed that OpenNext 1.20.19 requires Next >=16.4.5 on the 16.x line.
 // Trial a patched 16.4 release in this disposable build only. Never force peer dependencies.
@@ -104,13 +106,15 @@ const cli = resolve('node_modules/wrangler', typeof wranglerPkg.bin === 'string'
 // Local RPC fixture only: a separate Worker with no DB, network, or mail bindings.
 // Production CRM service is never reachable from this local dev configuration.
 const localToken='LOCAL_TEST_ONLY_'+'x'.repeat(32);
-const localCfg={...guard,services:[{...expectedService[0],service:'atomcare-welfare-bridge-mock'}],vars:{BRIDGE_PROBE_TOKEN:localToken}};
+const localCfg={...guard,services:[{...expectedService[0],service:'atomcare-welfare-bridge-mock'}],vars:{BRIDGE_PROBE_TOKEN:localToken,WELFARE_INTAKE_FORM_ENABLED:'true'}};
 writeFileSync('wrangler.local.jsonc',JSON.stringify(localCfg,null,2));
 writeFileSync('bridge-mock.mjs',[
   "import { WorkerEntrypoint } from 'cloudflare:workers';",
   "export default {fetch(){return new Response(null,{status:404})}};",
   "export class WelfareIntakeBridge extends WorkerEntrypoint {",
   "  async probe(marker){return marker==='ATOMCARE-WELFARE-TEST-V1'?{ok:true,code:'BRIDGE_PROBE_PASS',protocol:'welfare-intake-probe-v1',storage:'NOT_ATTEMPTED',email:'NOT_ATTEMPTED'}:{ok:false,code:'SYNTHETIC_ONLY'}}",
+  "  async getConsultationNotice(){return {ok:true,notice:'가상 상담 시험용 안내문입니다. 실제 개인정보는 입력하지 않습니다.',noticeHash:'a'.repeat(64),siteKey:'test_site_key_12345',action:'welfare_intake'}}",
+  "  async submitConsultation(v){if(v.requestId==='00000000-0000-4000-8000-000000000001'&&v.name==='가상시험'&&v.phone==='01000000000'&&v.type==='PERSONAL'&&v.product==='성인용보행기'&&v.org===''&&v.purpose==='PURCHASE'&&v.consent===true&&v.noticeHash==='a'.repeat(64)&&v.captcha==='synthetic-test-only')return {ok:true,code:'ACCEPTED',requestNumber:'WEB-'+v.requestId};return {ok:false,code:'SYNTHETIC_ONLY'}}",
   "}"
 ].join('\n'));
 writeFileSync('wrangler.mock.jsonc',JSON.stringify({name:'atomcare-welfare-bridge-mock',main:'bridge-mock.mjs',compatibility_date:guard.compatibility_date,workers_dev:false,preview_urls:false},null,2));
@@ -121,16 +125,17 @@ const server = spawn(process.execPath,[cli,'dev','--local','-c','wrangler.local.
 });
 let runtimeChecks = 0;
 let bridgeMockChecks = 0;
+let intakeMockChecks = 0;
 let spawnError;
 server.on('error', error => { spawnError = error; });
-async function request(path, method='GET', headers={}) {
-  const res = await fetch(origin+path,{method,headers,redirect:'manual',signal:AbortSignal.timeout(20000)});
+async function request(path, method='GET', headers={}, body) {
+  const res = await fetch(origin+path,{method,headers,body,redirect:'manual',signal:AbortSignal.timeout(20000)});
   assert.match(res.headers.get('x-robots-tag') ?? '',/noindex/i, path+' missing noindex');
   assert.match(res.headers.get('cache-control') ?? '',/no-store/i, path+' missing no-store');
   return res;
 }
-async function verify(path, status, {method='GET',contains,headers={}}={}) {
-  const res = await request(path,method,headers);
+async function verify(path, status, {method='GET',contains,headers={},body:requestBody}={}) {
+  const res = await request(path,method,headers,requestBody);
   assert.equal(res.status,status,method+' '+path);
   const body = await res.text();
   if (contains) assert.ok(body.includes(contains),path+' missing expected content');
@@ -176,11 +181,21 @@ try {
   assert.deepEqual(JSON.parse(probe),{ok:true,code:'BRIDGE_PROBE_PASS',protocol:'welfare-intake-probe-v1',storage:'NOT_ATTEMPTED',email:'NOT_ATTEMPTED'}); bridgeMockChecks++;
   await verify(probePath,405,{method:'POST',headers:{'X-Atomcare-Bridge-Test':localToken}}); bridgeMockChecks++;
   await verify(probePath+'?invalid=1',404,{headers:{'X-Atomcare-Bridge-Test':localToken}}); bridgeMockChecks++;
-  assert.equal(runtimeChecks,31);
+  const intakePath='/consult/request';
+  const fields={requestId:'00000000-0000-4000-8000-000000000001',noticeHash:'a'.repeat(64),type:'PERSONAL',name:'가상시험',phone:'01000000000',org:'',product:'성인용보행기',purpose:'PURCHASE',consent:'yes','cf-turnstile-response':'synthetic-test-only'};
+  await verify(intakePath,200,{contains:'data-action="welfare_intake"'}); intakeMockChecks++;
+  await verify(intakePath,403,{method:'POST',headers:{origin:'https://other.invalid'},body:new URLSearchParams(fields)}); intakeMockChecks++;
+  await verify(intakePath,200,{method:'POST',headers:{origin},body:new URLSearchParams(fields),contains:'WEB-'+fields.requestId}); intakeMockChecks++;
+  await verify(intakePath,400,{method:'POST',headers:{origin},body:new URLSearchParams({...fields,consent:'no'})}); intakeMockChecks++;
+  await verify(intakePath+'?invalid=1',404); intakeMockChecks++;
+  await verify(intakePath,405,{method:'PUT'}); intakeMockChecks++;
+  assert.equal(runtimeChecks,37);
+  assert.equal(intakeMockChecks,6);
+  console.log('LOCAL_INTAKE_RPC_MOCK_PASS',intakeMockChecks,'no production CRM call');
   assert.equal(bridgeMockChecks,5);
   console.log('LOCAL_MOCK_RPC_PASS',bridgeMockChecks,'no production CRM call');
 } finally {
   server.kill('SIGTERM');
 }
-writeFileSync('cloudflare-build-result.json',JSON.stringify({status:'BUILD_DRY_RUN_LOCAL_RUNTIME_PASS',mode,commitSha,baselineNext:pkg.dependencies.next,next:candidateNext,adapter,wrangler,runtimeChecks,bridgeMockChecks,remoteUpload:false,remoteDeployment:false},null,2)+'\n');
+writeFileSync('cloudflare-build-result.json',JSON.stringify({status:'BUILD_DRY_RUN_LOCAL_RUNTIME_PASS',mode,commitSha,baselineNext:pkg.dependencies.next,next:candidateNext,adapter,wrangler,runtimeChecks,bridgeMockChecks,intakeMockChecks,remoteUpload:false,remoteDeployment:false},null,2)+'\n');
 console.log('BUILD_DRY_RUN_LOCAL_RUNTIME_PASS',runtimeChecks,'local HTTP checks; no remote upload or deployment performed');
