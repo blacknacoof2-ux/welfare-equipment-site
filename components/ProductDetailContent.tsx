@@ -1,4 +1,5 @@
 import type { Product } from '@/lib/products';
+import { getProductDisplayTitle } from '@/lib/product-display';
 
 type DetailGuide = {
   highlights: string[];
@@ -154,7 +155,7 @@ function specLine(product: Product) {
 function commonGuide(product: Product, purpose: string, selection: string[], safety: string[]): DetailGuide {
   return {
     highlights: [
-      `${product.name}은(는) ${purpose} ${product.category} 급여제품입니다.`,
+      `${getProductDisplayTitle(product)}은(는) ${product.manufacturer}의 ${purpose} ${product.category} 급여제품입니다.`,
       specLine(product),
       `급여코드 ${product.benefitCode} 기준으로 등록된 제품입니다.`,
     ],
@@ -202,12 +203,48 @@ function categoryGuide(product: Product): DetailGuide {
         [
           '사용자가 힘을 주는 방향과 위치에서 손잡이가 자연스럽게 닿는지 확인하세요.',
           '벽부착형은 벽체 재질과 고정 가능 여부를, 거치형은 바닥 수평과 설치 면적을 확인하세요.',
-          '실제 사용 위치와 손잡이 높이·길이를 함께 비교하세요.',
+          product.dimensions?.trim()
+            ? `등록 규격 ${product.dimensions.trim()}을(를) 실제 설치 공간과 대조하세요. 고정 위치·설치 방식·허용 하중은 제조사 설명서에서 확인하세요.`
+            : '실제 사용 위치와 손잡이 높이·길이를 함께 비교하세요.',
         ],
         [
           '설치 후 손잡이를 흔들어 고정 상태와 유격을 확인하세요.',
           '고정이 느슨해졌다면 즉시 사용을 중지하고 재시공 또는 점검을 받으세요.',
           '설계된 지지 방향을 벗어난 용도로 사용하지 마세요.',
+        ],
+      );
+    case '미끄럼방지용품':
+      return commonGuide(
+        product,
+        '생활환경에서 미끄럼 예방을 보조하는',
+        [
+          '착용형 제품인지 바닥에 설치하는 제품인지 먼저 구분하고, 실제 사용 목적에 맞는 형태를 선택하세요.',
+          product.dimensions?.trim()
+            ? `등록 규격 ${product.dimensions.trim()}을(를) 발 크기 또는 설치할 바닥 면적과 대조하세요. 규격의 측정 기준은 제품 설명서에서 확인하세요.`
+            : '발 크기 또는 설치할 바닥의 면적과 제품 규격을 확인하세요.',
+          '물기가 있는 공간에서 사용할 수 있는 제품인지, 세척 및 교체 방법은 무엇인지 제조사 자료에서 확인하세요.',
+        ],
+        [
+          '착용형은 흘러내림이나 손상 여부를, 바닥 설치형은 들뜸이나 밀림 여부를 사용 전에 확인하세요.',
+          '제품이 닳거나 미끄럼 방지 기능이 떨어졌다면 사용을 중단하고 교체 또는 점검하세요.',
+          '미끄럼방지용품만으로 낙상 위험이 모두 해소되지는 않으므로 주변 장애물과 바닥 상태도 함께 확인하세요.',
+        ],
+      );
+    case '요실금팬티':
+      return commonGuide(
+        product,
+        '요실금 관리와 일상생활의 편의를 돕는',
+        [
+          product.dimensions?.trim()
+            ? `등록 규격 ${product.dimensions.trim()}을(를) 확인하고, 실제 허리·엉덩이 둘레와 제조사 사이즈표를 대조하세요.`
+            : '허리와 엉덩이 둘레를 측정한 뒤 제조사 사이즈표와 대조하세요.',
+          '필요한 흡수량과 제품의 흡수층 구조, 착용감 및 교체 방법을 확인하세요. 원장에 없는 흡수량은 제조사에 문의하세요.',
+          '재사용 가능 여부와 세탁·건조 방법은 제품별 표시사항에서 확인하세요.',
+        ],
+        [
+          '너무 조이거나 피부를 쓸리지 않는지 착용 상태를 확인하세요.',
+          '오염된 제품은 제품별 교체·세탁 지침에 따라 관리하세요.',
+          '피부 자극이나 불편이 지속되면 사용을 중지하고 의료진 또는 돌봄 전문가와 상의하세요.',
         ],
       );
     case '수동휠체어':
