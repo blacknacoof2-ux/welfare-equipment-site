@@ -1,43 +1,31 @@
 import type { MetadataRoute } from 'next';
 import { categories } from '@/lib/all-categories';
-import { filterBrowseProducts } from '@/lib/product-visibility';
+import { CATALOG_PAGE_SIZE, filterBrowseProducts } from '@/lib/product-visibility';
 import { publishedProducts } from '@/lib/products';
-
-function latestCheckedAt(products: typeof publishedProducts) {
-  const timestamps = products
-    .map((product) => Date.parse(product.sourceCheckedAt))
-    .filter((value) => Number.isFinite(value));
-  return timestamps.length > 0 ? new Date(Math.max(...timestamps)) : undefined;
-}
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:5000';
   const indexableProducts = filterBrowseProducts(publishedProducts);
-  const catalogLastModified = latestCheckedAt(indexableProducts);
+  const totalPages = Math.max(1, Math.ceil(indexableProducts.length / CATALOG_PAGE_SIZE));
 
-  const staticPages: MetadataRoute.Sitemap = [
-    { url: baseUrl, ...(catalogLastModified ? { lastModified: catalogLastModified } : {}) },
-    { url: `${baseUrl}/products`, ...(catalogLastModified ? { lastModified: catalogLastModified } : {}) },
-    { url: `${baseUrl}/consult` },
-    { url: `${baseUrl}/guide/welfare-equipment` },
-    { url: `${baseUrl}/guide/copay` },
-    { url: `${baseUrl}/compare/wag02-vs-sporty` },
+  const paths = [
+    '/',
+    '/products',
+    '/consult',
+    '/guide/welfare-equipment',
+    '/guide/copay',
+    ...Array.from({ length: totalPages - 1 }, (_, index) => `/products?page=${index + 2}`),
+    ...categories.filter((category) => indexableProducts.some((product) => product.category === category.name))
+      .map((category) => `/categories/${category.slug}`),
+    ...indexableProducts.map((product) => `/products/${product.slug}`),
   ];
 
-  const categoryPages: MetadataRoute.Sitemap = categories.flatMap((category) => {
-    const categoryProducts = indexableProducts.filter((product) => product.category === category.name);
-    if (categoryProducts.length === 0) return [];
-    const lastModified = latestCheckedAt(categoryProducts);
-    return [{
-      url: `${baseUrl}/categories/${category.slug}`,
-      ...(lastModified ? { lastModified } : {}),
-    }];
-  });
+  if (['WAG02', 'SPORTY'].every((model) => indexableProducts.some((product) => product.model === model))) {
+    paths.push('/compare/wag02-vs-sporty');
+  }
 
-  const productPages: MetadataRoute.Sitemap = indexableProducts.map((product) => ({
-    url: `${baseUrl}/products/${product.slug}`,
-    lastModified: new Date(product.sourceCheckedAt),
-  }));
-
-  return [...staticPages, ...categoryPages, ...productPages];
+  // A catalog verification date is not necessarily the page's last substantive modification.
+  // Omit lastModified until a reliable content-change timestamp is available.
+  return [...new Set(paths.map((path) => new URL(path, baseUrl).href))]
+    .map((url) => ({ url }));
 }
