@@ -2,14 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import ProductCard from '@/components/ProductCard';
 import { categories } from '@/lib/all-categories';
-import { filterBrowseProducts } from '@/lib/product-visibility';
+import { CATALOG_PAGE_SIZE as PAGE_SIZE, filterBrowseProducts } from '@/lib/product-visibility';
 import { getBenefitMode, publishedProducts, type BenefitMode } from '@/lib/products';
 
 type QueryValue = string | string[] | undefined;
 type ListSearchParams = { category?: QueryValue; q?: QueryValue; mode?: QueryValue; page?: QueryValue };
 
 const validModes = new Set<BenefitMode>(['PURCHASE', 'RENTAL', 'PURCHASE_OR_RENTAL']);
-const PAGE_SIZE = 36;
 
 // Keep ordinary pagination discoverable, without indexing search or filter combinations.
 function firstParam(value: QueryValue): string | undefined{return Array.isArray(value)?value[0]:value}
