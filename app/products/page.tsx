@@ -5,31 +5,51 @@ import { categories } from '@/lib/all-categories';
 import { filterBrowseProducts } from '@/lib/product-visibility';
 import { getBenefitMode, publishedProducts, type BenefitMode } from '@/lib/products';
 
-export async function generateMetadata({
-  searchParams,
-}: {
-  searchParams: Promise<{ category?: string; q?: string; mode?: string; page?: string }>;
-}): Promise<Metadata> {
-  const { category, q, mode, page } = await searchParams;
-  const hasFilteredView = Boolean(category?.trim() || q?.trim() || mode?.trim() || (page && page !== '1'));
-
-  return {
-    title: '복지용구 제품 찾기',
-    description: '정상 유통이 확인된 장기요양 복지용구를 품목·구입·대여로 구분해 찾고, 제품별 15%·9%·6% 본인부담금을 확인하세요.',
-    alternates: { canonical: '/products' },
-    robots: hasFilteredView ? { index: false, follow: true } : { index: true, follow: true },
-  };
-}
+type QueryValue = string | string[] | undefined;
+type ListSearchParams = { category?: QueryValue; q?: QueryValue; mode?: QueryValue; page?: QueryValue };
 
 const validModes = new Set<BenefitMode>(['PURCHASE', 'RENTAL', 'PURCHASE_OR_RENTAL']);
 const PAGE_SIZE = 36;
 
+// Keep ordinary pagination discoverable, without indexing search or filter combinations.
+function firstParam(value: QueryValue): string | undefined{return Array.isArray(value)?value[0]:value}
+
+function getListPagination(params: ListSearchParams, totalPages: number){
+  const raw=firstParam(params.page);
+  const n=raw===undefined?1:/^[1-9]\d*$/.test(raw)?Number(raw):NaN;
+  const validPage=!Array.isArray(params.page)&&Number.isSafeInteger(n)&&n>=1&&n<=totalPages;
+  const currentPage=Number.isFinite(n)?Math.min(Math.max(n,1),totalPages):1;
+  const filtered=params.category!==undefined||params.q!==undefined||params.mode!==undefined;
+  return {currentPage,indexable:!filtered&&validPage,canonical:!filtered&&currentPage>1?`/products?page=${currentPage}`:'/products'};
+}
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<ListSearchParams>;
+}): Promise<Metadata> {
+  const params = await searchParams;
+  const totalPages = Math.max(1, Math.ceil(filterBrowseProducts(publishedProducts).length / PAGE_SIZE));
+  const { currentPage, indexable, canonical } = getListPagination(params, totalPages);
+  const pageTitle = currentPage > 1 && indexable ? `복지용구 제품 찾기 - ${currentPage}페이지` : '복지용구 제품 찾기';
+
+  return {
+    title: pageTitle,
+    description: '정상 유통이 확인된 장기요양 복지용구를 품목·구입·대여로 구분해 찾고, 제품별 15%·9%·6% 본인부담금을 확인하세요.',
+    alternates: { canonical },
+    robots: { index: indexable, follow: true },
+  };
+}
+
 export default async function ProductsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; q?: string; mode?: string; page?: string }>;
+  searchParams: Promise<ListSearchParams>;
 }) {
-  const { category, q, mode, page } = await searchParams;
+  const params = await searchParams;
+  const category = firstParam(params.category);
+  const q = firstParam(params.q);
+  const mode = firstParam(params.mode);
   const query = q?.trim().toLocaleLowerCase('ko-KR') ?? '';
   const selectedMode = mode && validModes.has(mode as BenefitMode) ? mode as BenefitMode : undefined;
   const browseProducts = filterBrowseProducts(publishedProducts);
@@ -45,11 +65,8 @@ export default async function ProductsPage({
       .some((value) => value.toLocaleLowerCase('ko-KR').includes(query));
   });
 
-  const requestedPage = Number.parseInt(page ?? '1', 10);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Number.isFinite(requestedPage)
-    ? Math.min(Math.max(requestedPage, 1), totalPages)
-    : 1;
+  const { currentPage } = getListPagination(params, totalPages);
   const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const activeCategories = categories.filter((item) =>
