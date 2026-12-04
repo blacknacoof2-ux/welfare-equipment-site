@@ -7,21 +7,9 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/admin,
+        disallow: ['/admin$', '/admin/', '/internal$', '/internal/'],
       },
     ],
     sitemap: new URL('/sitemap.xml', baseUrl).href,
-  };
-}
-, '/admin/', '/internal,
-      },
-    ],
-    sitemap: `${baseUrl}/sitemap.xml`,
-  };
-}
-, '/internal/'],
-      },
-    ],
-    sitemap: `${baseUrl}/sitemap.xml`,
   };
 }
