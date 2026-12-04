@@ -8,13 +8,16 @@ const env={WELFARE_TURNSTILE_TEST_ENABLED:'true',CRM_BRIDGE:mock};
 const get=()=>new Request(url);
 const post=(fields={'cf-turnstile-response':'synthetic-test-only'},headers={origin})=>new Request(url,{method:'POST',headers,body:new URLSearchParams(fields)});
 let count=0;
-async function verify(req,status,options=env,contains){const r=await handleTurnstileTest(req,options);assert.equal(r.status,status);assert.equal(r.headers.get('cache-control'),'no-store');assert.match(r.headers.get('x-robots-tag'),/noindex/);const body=await r.text();if(contains)assert.ok(body.includes(contains));count++;return body;}
+async function verify(req,status,options=env,contains){const r=await handleTurnstileTest(req,options);assert.equal(r.status,status);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(r.headers.get('referrer-policy'),'same-origin');assert.match(r.headers.get('x-robots-tag'),/noindex/);const body=await r.text();if(contains)assert.ok(body.includes(contains));count++;return body;}
 await verify(get(),404,{CRM_BRIDGE:mock});
 await verify(get(),503,{WELFARE_TURNSTILE_TEST_ENABLED:'true'});
 await verify(new Request(url+'?x=1'),404);
 await verify(new Request(url,{method:'PUT'}),405);
 const page=await verify(get(),200,env,'data-action="welfare_intake_test"');assert.ok(!page.includes('name="phone"')&&!page.includes('name="name"'));
 await verify(post(undefined,{origin:'https://other.invalid'}),403);
+await verify(post(undefined,{origin:'null'}),403);
+await verify(post(undefined,{}),403);
+await verify(post(undefined,{origin,'sec-fetch-site':'cross-site'}),403);
 await verify(post({'cf-turnstile-response':''}),400);
 await verify(post({'cf-turnstile-response':'x',name:'rejected'}),400);
 await verify(post({'cf-turnstile-response':'x'.repeat(2049)}),400);
@@ -27,4 +30,4 @@ result={...result,action,storage:'ATTEMPTED'};await verify(post(),422);
 result={ok:false,code:'CAPTCHA_INVALID'};await verify(post(),422);
 config={ok:false,code:'TEST_DISABLED'};await verify(get(),503);
 config={ok:true,siteKey:'<script>',action,...safe};await verify(get(),503);
-assert.equal(count,17);console.log('TURNSTILE_UI_MOCK_PASS',count,'no real network or database');
+assert.equal(count,20);console.log('TURNSTILE_UI_MOCK_PASS',count,'no real network or database');
