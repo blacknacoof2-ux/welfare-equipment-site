@@ -12,13 +12,16 @@ const env={WELFARE_INTAKE_FORM_ENABLED:'true',CRM_BRIDGE:mock};
 const fields={requestId:id,noticeHash:hash,type:'PERSONAL',name:'가상시험',phone:'01000000000',org:'',product:'성인용보행기',purpose:'PURCHASE',consent:'yes','cf-turnstile-response':'synthetic-test-only'};
 const req=(f=fields,headers={origin})=>new Request(url,{method:'POST',headers,body:new URLSearchParams(f)});
 let count=0;
-async function verify(r,status,body){assert.equal(r.status,status);assert.match(r.headers.get('x-robots-tag'),/noindex/);assert.equal(r.headers.get('cache-control'),'no-store');const t=await r.text();if(body)assert.ok(t.includes(body));count++;return t;}
+async function verify(r,status,body){assert.equal(r.status,status);assert.match(r.headers.get('x-robots-tag'),/noindex/);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(r.headers.get('referrer-policy'),'same-origin');const t=await r.text();if(body)assert.ok(t.includes(body));count++;return t;}
 await verify(await handleIntake(new Request(url),{CRM_BRIDGE:mock}),503);assert.equal(notices,0);
 await verify(await handleIntake(new Request(url),{WELFARE_INTAKE_FORM_ENABLED:'true'}),503);
 const form=await verify(await handleIntake(new Request(url),env),200,'data-action="welfare_intake"');assert.ok(form.includes('&lt;test&gt;'));assert.ok(!form.includes('<test>'));
 await verify(await handleIntake(new Request(url+'?x=1'),env),404);
 await verify(await handleIntake(new Request(url,{method:'PUT'}),env),405);
 await verify(await handleIntake(req(fields,{'origin':'https://other.invalid'}),env),403);
+await verify(await handleIntake(req(fields,{origin:'null'}),env),403);
+await verify(await handleIntake(req(fields,{}),env),403);
+await verify(await handleIntake(req(fields,{origin,'sec-fetch-site':'cross-site'}),env),403);
 await verify(await handleIntake(req({...fields,consent:'no'}),env),400);
 await verify(await handleIntake(req({...fields,'cf-turnstile-response':''}),env),400);
 await verify(await handleIntake(req({...fields,extra:'forbidden'}),env),400);
@@ -37,4 +40,4 @@ await verify(await handleIntake(req(),env),409);
 result={ok:true,code:'ACCEPTED',requestNumber:'invalid'};
 await verify(await handleIntake(req(),env),503);
 await verify(await handleIntake(new Request(url),{...env,CRM_BRIDGE:{async getConsultationNotice(){return {ok:false,code:'INTAKE_DISABLED'}}}}),503);
-assert.equal(count,18);console.log('INTAKE_FORM_MOCK_PASS',count,'no network or DB calls');
+assert.equal(count,21);console.log('INTAKE_FORM_MOCK_PASS',count,'no network or DB calls');
