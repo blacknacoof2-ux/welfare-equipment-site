@@ -1,0 +1,20 @@
+name: Welfare intake form isolated tests
+on:
+  push:
+    branches: [feat/welfare-intake-form-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mock-only:
+    if: github.ref == 'refs/heads/feat/welfare-intake-form-v1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check cloudflare-preview/intake-form.mjs && node cloudflare-preview/intake-form.test.mjs
