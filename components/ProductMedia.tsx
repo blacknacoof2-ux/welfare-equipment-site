@@ -45,7 +45,7 @@ function getVerifiedCatalogHero(product: Product) {
   return directCandidates.find((url) => isVerifiedCatalogThumbnail(url));
 }
 
-function getDisplayHeroUrl(product: Product, fallback?: string) {
+export function getDisplayHeroUrl(product: Product, fallback?: string) {
   // 수동 검수 3건 > 현재 유통·급여코드 검증 원장의 표준 대표 썸네일 > 과거 수동 fallback 순서입니다.
   return MANUALLY_AUDITED_HERO_OVERRIDES[product.slug]
     ?? getVerifiedCatalogHero(product)
