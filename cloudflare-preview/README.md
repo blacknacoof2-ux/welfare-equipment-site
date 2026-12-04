@@ -1,0 +1,45 @@
+# ATOMCARE WELFARE V1.0 — Cloudflare local-only compatibility gate
+
+Branch: feat/welfare-cloudflare-preview. Source baseline: 2fcc2ce6c8790ea6f14f3c21b4ce5a9fd1c38a85.
+This is an unbuilt candidate, NOT a deployed Worker.
+
+## Isolation requirements
+- Use a new, clean clone; do not reuse a working folder containing production .env files, credentials, CLI tokens, or CRM data.
+- Do not link the existing CRM Worker, D1, Supabase, SMTP, webhook, R2, or any production service.
+- No routes, custom domains, workers.dev access or preview URLs. Do not deploy at this stage.
+- Do not submit real customer information. /consult/cart and all API and administrator routes are denied by the candidate guard.
+- The guard is designed to deny all non-GET/HEAD requests and attach noindex/no-store headers. This is not a substitute for authenticated access before any remote preview.
+
+## Local build (PowerShell, Node 22)
+Run only in a new clone checked out to feat/welfare-cloudflare-preview:
+```powershell
+git status --short
+git branch --show-current
+node --version
+npm ci
+npm view @opennextjs/cloudflare version peerDependencies
+npm view wrangler version engines
+```
+
+Stop if the adapter's declared dependencies do not support the existing Next.js 16.4.0 / Node 22 combination. Resolve and pin compatible adapter/Wrangler versions explicitly; do not use --force or --legacy-peer-deps. Install the selected versions in the local clone only (replace VERSION with the verified version):
+```powershell
+npm install --save-exact @opennextjs/cloudflare@VERSION
+npm install --save-dev --save-exact wrangler@VERSION
+Copy-Item cloudflare-preview/open-next.config.ts.template open-next.config.ts
+Copy-Item cloudflare-preview/wrangler.jsonc.template wrangler.jsonc
+Copy-Item cloudflare-preview/worker.mjs.template cloudflare-preview-worker.mjs
+node cloudflare-preview/preview-policy.test.mjs
+$env:NEXT_PUBLIC_SITE_URL = 'http://localhost:8787'
+$env:CONSULTATION_SMTP_ENABLED = 'false'
+$env:ADMIN_SMTP_TEST_ENABLED = 'false'
+npx opennextjs-cloudflare build
+npx wrangler dev --local --port 8787
+```
+
+## Gate before any remote deployment
+Confirm local Worker build, HTML and CSS rendering, images, search pagination, product comparison and calculation. Confirm response X-Robots-Tag/no-store on public pages, robots.txt Disallow /, no production canonical or site map submitted to search engines, and API/admin/consult-cart denial. Inspect browser requests for unexpected external data transfers. Check bundle size and Cloudflare plan constraints. Do not change production settings or enable public access. Record actual logs and use separate approval for any remote deployment or CRM integration.
+
+References:
+https://opennext.js.org/cloudflare/get-started
+https://opennext.js.org/cloudflare/howtos/custom-worker
+https://developers.cloudflare.com/workers/static-assets/binding/
