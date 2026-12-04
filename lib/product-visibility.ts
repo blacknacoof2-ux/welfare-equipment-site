@@ -18,3 +18,6 @@ export function isSearchOnlyProduct(product: ProductIdentity) {
 export function filterBrowseProducts<T extends ProductIdentity>(products: T[]) {
   return products.filter((product) => !isSearchOnlyProduct(product));
 }
+
+// Shared by the catalog list and its sitemap to prevent pagination drift.
+export const CATALOG_PAGE_SIZE = 36;
