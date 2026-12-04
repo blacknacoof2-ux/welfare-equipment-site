@@ -8,6 +8,7 @@ import './catalog-enhancements.css';
 import './consult.css';
 import './address-search.css';
 import './recommender.css';
+import './welfare-v1.css';
 
 validatePublishedProductImages();
 validatePublishedCatalog();
