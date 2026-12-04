@@ -28,14 +28,25 @@ const guard = readJson('cloudflare-preview/wrangler.jsonc.template');
 if (guard.name !== 'atomcare-welfare-site-preview' || guard.workers_dev !== false || guard.preview_urls !== false || guard.assets?.run_worker_first !== true || ['routes','route','services','d1_databases','kv_namespaces','r2_buckets','vars','secrets','triggers'].some(k => k in guard)) throw Error('Unsafe preview configuration');
 run(process.execPath,['cloudflare-preview/preview-policy.test.mjs']);
 run(npm,['ci','--no-audit','--no-fund']);
-const adapter = version('@opennextjs/cloudflare');
-const wrangler = version('wrangler');
-console.log('CANDIDATE_VERSIONS', JSON.stringify({next:pkg.dependencies.next, adapter, wrangler}));
+// Run #1 showed that OpenNext 1.20.19 requires Next >=16.4.5 on the 16.x line.
+// Trial a patched 16.4 release in this disposable build only. Never force peer dependencies.
+const adapter = '1.20.19';
+const wrangler = '4.171.0';
+const published = JSON.parse(run(npm,['view','next@16.4','version','--json'],true));
+const eligible = (Array.isArray(published) ? published : [published])
+  .filter(v => typeof v === 'string' && /^16\.4\.\d+$/.test(v) && Number(v.split('.')[2]) >= 5)
+  .sort((a,b) => Number(b.split('.')[2])-Number(a.split('.')[2]));
+if (!eligible.length) throw Error('No compatible stable Next 16.4 patch found');
+const candidateNext = eligible[0];
+console.log('CANDIDATE_VERSIONS', JSON.stringify({baselineNext:pkg.dependencies.next,next:candidateNext,adapter,wrangler}));
+run(npm,['view','next@'+candidateNext,'peerDependencies','engines','--json']);
 run(npm,['view','@opennextjs/cloudflare@'+adapter,'peerDependencies','engines','--json']);
 run(npm,['view','wrangler@'+wrangler,'engines','--json']);
+run(npm,['install','--save-prod','--save-exact','--strict-peer-deps','--engine-strict','--no-audit','--no-fund','next@'+candidateNext]);
 run(npm,['install','--save-dev','--save-exact','--strict-peer-deps','--engine-strict','--no-audit','--no-fund','@opennextjs/cloudflare@'+adapter,'wrangler@'+wrangler]);
 const installed = readJson('package.json');
-for (const [name,v] of Object.entries(pkg.dependencies)) if (installed.dependencies[name] !== v) throw Error('Application dependency changed: '+name);
+if (installed.dependencies.next !== candidateNext) throw Error('Unexpected Next candidate');
+for (const [name,v] of Object.entries(pkg.dependencies)) if (name !== 'next' && installed.dependencies[name] !== v) throw Error('Application dependency changed: '+name);
 run(npm,['ls','next','@opennextjs/cloudflare','wrangler']);
 for (const [src,dst] of [['open-next.config.ts.template','open-next.config.ts'],['worker.mjs.template','cloudflare-preview-worker.mjs'],['wrangler.jsonc.template','wrangler.jsonc']]) {
   if (existsSync(dst)) throw Error('Use fresh clone: '+dst);
@@ -44,5 +55,5 @@ for (const [src,dst] of [['open-next.config.ts.template','open-next.config.ts'],
 run(npm,['exec','--','opennextjs-cloudflare','build']);
 if (!existsSync('.open-next/worker.js') || !existsSync('.open-next/assets')) throw Error('Missing OpenNext output');
 run(npm,['exec','--','wrangler','deploy','--dry-run','--outdir','.wrangler-dry-run']);
-writeFileSync('cloudflare-build-result.json',JSON.stringify({status:'BUILD_AND_DRY_RUN_PASS',next:pkg.dependencies.next,adapter,wrangler,remoteUpload:false,remoteDeployment:false},null,2)+'\n');
+writeFileSync('cloudflare-build-result.json',JSON.stringify({status:'BUILD_AND_DRY_RUN_PASS',baselineNext:pkg.dependencies.next,next:candidateNext,adapter,wrangler,remoteUpload:false,remoteDeployment:false},null,2)+'\n');
 console.log('BUILD_AND_DRY_RUN_PASS; no remote upload or deployment performed');
