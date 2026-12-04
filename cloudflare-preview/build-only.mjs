@@ -5,6 +5,50 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+const mode = process.argv[2] ?? '--local-check';
+const branch = 'feat/welfare-cloudflare-preview';
+if (!['--local-check','--cloudflare-build','--upload-only'].includes(mode) || process.argv.length > 3) throw Error('Unknown mode');
+const cloudflareMode = mode !== '--local-check';
+if (cloudflareMode && (process.env.WORKERS_CI !== '1' || process.env.WORKERS_CI_BRANCH !== branch || !/^[a-f0-9]{40}$/.test(process.env.WORKERS_CI_COMMIT_SHA ?? ''))) throw Error('Cloudflare CI preview branch required');
+const commitSha = cloudflareMode ? process.env.WORKERS_CI_COMMIT_SHA : null;
+const forbidden = /^(SUPABASE_|CRM_|CONSULTATION_|ADMIN_SMTP_|SMTP_|DATABASE_URL$|NEXT_PUBLIC_SUPABASE_)/i;
+for (const name of Object.keys(process.env)) {
+  if (forbidden.test(name)) throw Error('Sensitive application environment detected: ' + name);
+}
+if (mode === '--upload-only') {
+  const report = readJson('cloudflare-build-result.json');
+  const cfg = readJson('wrangler.jsonc');
+  const template = readJson('cloudflare-preview/wrangler.jsonc.template');
+  assert.equal(report.status,'BUILD_DRY_RUN_LOCAL_RUNTIME_PASS');
+  assert.equal(report.mode,'--cloudflare-build');
+  assert.equal(report.commitSha,commitSha);
+  assert.equal(report.runtimeChecks,26);
+  assert.equal(report.remoteUpload,false);
+  assert.equal(report.remoteDeployment,false);
+  assert.equal(report.next,'16.4.6');
+  assert.equal(report.adapter,'1.20.19');
+  assert.equal(report.wrangler,'4.171.0');
+  assert.deepEqual(cfg,template);
+  assert.deepEqual(Object.keys(cfg).sort(),['assets','compatibility_date','compatibility_flags','main','name','preview_urls','workers_dev'].sort());
+  assert.equal(cfg.name,'atomcare-welfare-site-preview');
+  assert.equal(cfg.workers_dev,false);
+  assert.equal(cfg.preview_urls,false);
+  assert.equal(cfg.assets.run_worker_first,true);
+  assert.equal(cfg.assets.html_handling,'none');
+  assert.equal(cfg.assets.not_found_handling,'none');
+  assert.equal(cfg.assets.directory,'.open-next/assets');
+  assert.equal(cfg.main,'cloudflare-preview-worker.mjs');
+  assert.equal(readFileSync(cfg.main,'utf8'),readFileSync('cloudflare-preview/worker.mjs.template','utf8'));
+  assert.equal(readJson('node_modules/wrangler/package.json').version,'4.171.0');
+  assert.ok(existsSync('.open-next/worker.js') && existsSync('.open-next/assets'));
+  const wp = readJson('node_modules/wrangler/package.json');
+  const uploadCli = resolve('node_modules/wrangler',typeof wp.bin === 'string' ? wp.bin : wp.bin.wrangler);
+  console.log('UPLOAD_ONLY_GATE_PASS', cfg.name, commitSha);
+  const uploaded = spawnSync(process.execPath,[uploadCli,'versions','upload','--config','wrangler.jsonc'],{stdio:'inherit',env:process.env});
+  if (uploaded.error || uploaded.status !== 0) throw Error('Version upload failed; do not activate any deployment');
+  console.log('INACTIVE_VERSION_UPLOAD_COMPLETE');
+  process.exit(0);
+}
 const pkg = readJson('package.json');
 if (pkg.name !== 'welfare-equipment-site' || pkg.dependencies.next !== '16.4.0') throw Error('Wrong repository or baseline');
 if (process.versions.node.split('.')[0] !== '22') throw Error('Node 22 required');
@@ -12,11 +56,11 @@ if (process.env.GITHUB_REF_NAME && process.env.GITHUB_REF_NAME !== 'feat/welfare
 for (const name of readdirSync('.')) {
   if ((name.startsWith('.env') && name !== '.env.example') || name.startsWith('.dev.vars')) throw Error('Use a clean clone without environment files');
 }
-for (const name of Object.keys(process.env)) {
-  if (/^(SUPABASE_|CRM_|CONSULTATION_|ADMIN_SMTP_|SMTP_|CLOUDFLARE_API_TOKEN$|CF_API_TOKEN$)/i.test(name)) throw Error('Sensitive environment detected: ' + name);
-}
+if (!cloudflareMode && Object.keys(process.env).some(name => /^(CLOUDFLARE_API_TOKEN|CF_API_TOKEN|CLOUDFLARE_API_KEY|CF_API_KEY)$/i.test(name))) throw Error('Local check must not have Cloudflare credentials');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-const env = {...process.env, NEXT_PUBLIC_SITE_URL:'http://localhost:8787', CONSULTATION_SMTP_ENABLED:'false', ADMIN_SMTP_TEST_ENABLED:'false', NEXT_TELEMETRY_DISABLED:'1'};
+// Build subprocesses receive only basic OS variables, never the Cloudflare upload token.
+const safeEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TMP|TEMP|SystemRoot|ComSpec|PATHEXT|LANG|LC_.*|TERM|CI|GITHUB_REF_NAME)$/i.test(key)));
+const env = {...safeEnv, NEXT_PUBLIC_SITE_URL:cloudflareMode?'https://atomcare-welfare-site-preview.blacknacoof2.workers.dev':'http://localhost:8787', CONSULTATION_SMTP_ENABLED:'false', ADMIN_SMTP_TEST_ENABLED:'false', NEXT_TELEMETRY_DISABLED:'1', WRANGLER_SEND_METRICS:'false'};
 function run(bin, args, capture = false) {
   const result = spawnSync(bin, args, {env, encoding:'utf8', stdio: capture ? ['ignore','pipe','inherit'] : 'inherit', shell:process.platform === 'win32' && bin === npm});
   if (result.error || result.status !== 0) throw Error('Command failed: ' + bin + ' ' + args.join(' '));
@@ -109,5 +153,5 @@ try {
 } finally {
   server.kill('SIGTERM');
 }
-writeFileSync('cloudflare-build-result.json',JSON.stringify({status:'BUILD_DRY_RUN_LOCAL_RUNTIME_PASS',baselineNext:pkg.dependencies.next,next:candidateNext,adapter,wrangler,runtimeChecks,remoteUpload:false,remoteDeployment:false},null,2)+'\n');
+writeFileSync('cloudflare-build-result.json',JSON.stringify({status:'BUILD_DRY_RUN_LOCAL_RUNTIME_PASS',mode,commitSha,baselineNext:pkg.dependencies.next,next:candidateNext,adapter,wrangler,runtimeChecks,remoteUpload:false,remoteDeployment:false},null,2)+'\n');
 console.log('BUILD_DRY_RUN_LOCAL_RUNTIME_PASS',runtimeChecks,'local HTTP checks; no remote upload or deployment performed');
