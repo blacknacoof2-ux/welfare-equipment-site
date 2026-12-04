@@ -8,9 +8,27 @@ function previewHeaders(headers = {}) {
   return result;
 }
 
+// Temporary authenticated synthetic probe. Never forward customer data or CRM binding to Next.
+async function bridgeProbe(request, env) {
+  const reply = (body,status) => new Response(JSON.stringify(body),{
+    status,headers:previewHeaders({'Content-Type':'application/json; charset=utf-8'})
+  });
+  const token=env.BRIDGE_PROBE_TOKEN, provided=request.headers.get('X-Atomcare-Bridge-Test')||'';
+  if(typeof token!=='string'||!/^[-_A-Za-z0-9]{43,128}$/.test(token)||provided.length!==token.length)return reply({ok:false},404);
+  let diff=0;for(let i=0;i<token.length;i++)diff|=token.charCodeAt(i)^provided.charCodeAt(i);
+  if(diff!==0)return reply({ok:false},404);
+  if(!env.CRM_BRIDGE)return reply({ok:false,code:'BINDING_MISSING'},503);
+  try {
+    const result=await env.CRM_BRIDGE.probe('ATOMCARE-WELFARE-TEST-V1');
+    if(result?.ok===true&&result.code==='BRIDGE_PROBE_PASS'&&result.protocol==='welfare-intake-probe-v1'&&result.storage==='NOT_ATTEMPTED'&&result.email==='NOT_ATTEMPTED')return reply({ok:true,code:'BRIDGE_PROBE_PASS',protocol:'welfare-intake-probe-v1',storage:'NOT_ATTEMPTED',email:'NOT_ATTEMPTED'},200);
+    return reply({ok:false,code:result?.code==='BRIDGE_DISABLED'?'BRIDGE_DISABLED':'BRIDGE_CONTRACT_FAIL'},503);
+  } catch { return reply({ok:false,code:'BRIDGE_UNAVAILABLE'},503); }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const pathname = new URL(request.url).pathname;
+    if (pathname === '/internal/bridge-probe' && request.method === 'GET' && !new URL(request.url).search) return bridgeProbe(request, env);
     const decision = previewDecision(request.method, pathname);
     if (decision !== 200) {
       return new Response(request.method === 'HEAD' ? null : 'Preview route unavailable', {
