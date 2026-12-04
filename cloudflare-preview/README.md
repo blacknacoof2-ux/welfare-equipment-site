@@ -43,3 +43,14 @@ References:
 https://opennext.js.org/cloudflare/get-started
 https://opennext.js.org/cloudflare/howtos/custom-worker
 https://developers.cloudflare.com/workers/static-assets/binding/
+
+## SEO-09D: first Cloudflare Workers Builds run (2026-12-04)
+
+- Scope: existing isolated Worker `atomcare-welfare-site-preview` only.
+- Branch: `feat/welfare-cloudflare-preview`.
+- GitHub run #5 (47266816304) succeeded: 390 static pages, 29 route policy cases, 26 local HTTP checks, Wrangler dry-run.
+- Build command: `node cloudflare-preview/build-only.mjs --cloudflare-build`.
+- Deploy command: `node cloudflare-preview/build-only.mjs --upload-only`.
+- Expected: register an inactive Worker version only after all build/runtime gates pass. Do not activate or change DNS, routes, or CRM bindings.
+- No production credentials, data, SMTP, or consultation writes. Preview URLs and workers.dev remain disabled. Do not merge generated autoconfig PRs.
+- This documentation-only commit triggers the first connected Cloudflare build. Cloudflare-side result and active deployment ID must be checked separately.
