@@ -23,7 +23,8 @@ if (mode === '--upload-only') {
   assert.equal(report.status,'BUILD_DRY_RUN_LOCAL_RUNTIME_PASS');
   assert.equal(report.mode,'--cloudflare-build');
   assert.equal(report.commitSha,commitSha);
-  assert.equal(report.runtimeChecks,37);
+  assert.equal(report.runtimeChecks,43);
+  assert.equal(report.turnstileMockChecks,6);
   assert.equal(report.intakeMockChecks,6);
   assert.equal(report.bridgeMockChecks,5);
   assert.equal(report.remoteUpload,false);
@@ -76,6 +77,7 @@ assert.deepEqual(guard.services,expectedService);
 assert.deepEqual(Object.keys(guard).sort(),['assets','compatibility_date','compatibility_flags','main','name','preview_urls','workers_dev','services'].sort());
 run(process.execPath,['cloudflare-preview/preview-policy.test.mjs']);
 run(process.execPath,['cloudflare-preview/intake-form.test.mjs']);
+run(process.execPath,['cloudflare-preview/turnstile-test.test.mjs']);
 run(npm,['ci','--no-audit','--no-fund']);
 // Run #1 showed that OpenNext 1.20.19 requires Next >=16.4.5 on the 16.x line.
 // Trial a patched 16.4 release in this disposable build only. Never force peer dependencies.
@@ -106,7 +108,7 @@ const cli = resolve('node_modules/wrangler', typeof wranglerPkg.bin === 'string'
 // Local RPC fixture only: a separate Worker with no DB, network, or mail bindings.
 // Production CRM service is never reachable from this local dev configuration.
 const localToken='LOCAL_TEST_ONLY_'+'x'.repeat(32);
-const localCfg={...guard,services:[{...expectedService[0],service:'atomcare-welfare-bridge-mock'}],vars:{BRIDGE_PROBE_TOKEN:localToken,WELFARE_INTAKE_FORM_ENABLED:'true'}};
+const localCfg={...guard,services:[{...expectedService[0],service:'atomcare-welfare-bridge-mock'}],vars:{BRIDGE_PROBE_TOKEN:localToken,WELFARE_INTAKE_FORM_ENABLED:'true',WELFARE_TURNSTILE_TEST_ENABLED:'true'}};
 writeFileSync('wrangler.local.jsonc',JSON.stringify(localCfg,null,2));
 writeFileSync('bridge-mock.mjs',[
   "import { WorkerEntrypoint } from 'cloudflare:workers';",
@@ -115,6 +117,8 @@ writeFileSync('bridge-mock.mjs',[
   "  async probe(marker){return marker==='ATOMCARE-WELFARE-TEST-V1'?{ok:true,code:'BRIDGE_PROBE_PASS',protocol:'welfare-intake-probe-v1',storage:'NOT_ATTEMPTED',email:'NOT_ATTEMPTED'}:{ok:false,code:'SYNTHETIC_ONLY'}}",
   "  async getConsultationNotice(){return {ok:true,notice:'가상 상담 시험용 안내문입니다. 실제 개인정보는 입력하지 않습니다.',noticeHash:'a'.repeat(64),siteKey:'test_site_key_12345',action:'welfare_intake'}}",
   "  async submitConsultation(v){if(v.requestId==='00000000-0000-4000-8000-000000000001'&&v.name==='가상시험'&&v.phone==='01000000000'&&v.type==='PERSONAL'&&v.product==='성인용보행기'&&v.org===''&&v.purpose==='PURCHASE'&&v.consent===true&&v.noticeHash==='a'.repeat(64)&&v.captcha==='synthetic-test-only')return {ok:true,code:'ACCEPTED',requestNumber:'WEB-'+v.requestId};return {ok:false,code:'SYNTHETIC_ONLY'}}",
+  "  async getTurnstileTestConfig(){return {ok:true,siteKey:'test_site_key_12345',action:'welfare_intake_test',storage:'NOT_ATTEMPTED',email:'NOT_ATTEMPTED'}}",
+  "  async verifyTurnstileTest(t){return t==='synthetic-test-only'?{ok:true,code:'TURNSTILE_TEST_PASS',hostname:'atomcare-welfare-site-preview.blacknacoof2.workers.dev',action:'welfare_intake_test',storage:'NOT_ATTEMPTED',email:'NOT_ATTEMPTED'}:{ok:false,code:'CAPTCHA_INVALID'}}",
   "}"
 ].join('\n'));
 writeFileSync('wrangler.mock.jsonc',JSON.stringify({name:'atomcare-welfare-bridge-mock',main:'bridge-mock.mjs',compatibility_date:guard.compatibility_date,workers_dev:false,preview_urls:false},null,2));
@@ -126,6 +130,7 @@ const server = spawn(process.execPath,[cli,'dev','--local','-c','wrangler.local.
 let runtimeChecks = 0;
 let bridgeMockChecks = 0;
 let intakeMockChecks = 0;
+let turnstileMockChecks = 0;
 let spawnError;
 server.on('error', error => { spawnError = error; });
 async function request(path, method='GET', headers={}, body) {
@@ -189,7 +194,16 @@ try {
   await verify(intakePath,400,{method:'POST',headers:{origin},body:new URLSearchParams({...fields,consent:'no'})}); intakeMockChecks++;
   await verify(intakePath+'?invalid=1',404); intakeMockChecks++;
   await verify(intakePath,405,{method:'PUT'}); intakeMockChecks++;
-  assert.equal(runtimeChecks,37);
+  const captchaPath='/internal/turnstile-test';
+  await verify(captchaPath,200,{contains:'data-action="welfare_intake_test"'}); turnstileMockChecks++;
+  await verify(captchaPath,403,{method:'POST',headers:{origin:'https://other.invalid'},body:new URLSearchParams({'cf-turnstile-response':'synthetic-test-only'})}); turnstileMockChecks++;
+  await verify(captchaPath,200,{method:'POST',headers:{origin},body:new URLSearchParams({'cf-turnstile-response':'synthetic-test-only'}),contains:'TURNSTILE_TEST_PASS'}); turnstileMockChecks++;
+  await verify(captchaPath,400,{method:'POST',headers:{origin},body:new URLSearchParams({'cf-turnstile-response':'synthetic-test-only',name:'rejected'})}); turnstileMockChecks++;
+  await verify(captchaPath,422,{method:'POST',headers:{origin},body:new URLSearchParams({'cf-turnstile-response':'invalid-token'})}); turnstileMockChecks++;
+  await verify(captchaPath+'?invalid=1',404); turnstileMockChecks++;
+  assert.equal(runtimeChecks,43);
+  assert.equal(turnstileMockChecks,6);
+  console.log('LOCAL_TURNSTILE_RPC_MOCK_PASS',turnstileMockChecks,'no real Turnstile or CRM call');
   assert.equal(intakeMockChecks,6);
   console.log('LOCAL_INTAKE_RPC_MOCK_PASS',intakeMockChecks,'no production CRM call');
   assert.equal(bridgeMockChecks,5);
@@ -197,5 +211,5 @@ try {
 } finally {
   server.kill('SIGTERM');
 }
-writeFileSync('cloudflare-build-result.json',JSON.stringify({status:'BUILD_DRY_RUN_LOCAL_RUNTIME_PASS',mode,commitSha,baselineNext:pkg.dependencies.next,next:candidateNext,adapter,wrangler,runtimeChecks,bridgeMockChecks,intakeMockChecks,remoteUpload:false,remoteDeployment:false},null,2)+'\n');
+writeFileSync('cloudflare-build-result.json',JSON.stringify({status:'BUILD_DRY_RUN_LOCAL_RUNTIME_PASS',mode,commitSha,baselineNext:pkg.dependencies.next,next:candidateNext,adapter,wrangler,runtimeChecks,bridgeMockChecks,intakeMockChecks,turnstileMockChecks,remoteUpload:false,remoteDeployment:false},null,2)+'\n');
 console.log('BUILD_DRY_RUN_LOCAL_RUNTIME_PASS',runtimeChecks,'local HTTP checks; no remote upload or deployment performed');
