@@ -47,6 +47,34 @@ function selectRelatedProducts(product: Product, peers: Product[]): Product[] {
   return [...selected.values()];
 }
 
+function searchTitleBase(product: Product) {
+  const label = getProductDisplayTitle(product);
+  const withCategory = label.includes(product.category) ? label : `${label} ${product.category}`;
+  const mode = getBenefitMode(product);
+  const modeText = mode === 'RENTAL' ? '대여' : mode === 'PURCHASE_OR_RENTAL' ? '구입·대여' : '구입';
+  return `${withCategory} ${modeText}`;
+}
+
+function buildProductSearchMetadata(product: Product, catalog: Product[]) {
+  const base = searchTitleBase(product);
+  const duplicate = catalog.some((item) => item.slug !== product.slug && searchTitleBase(item) === base);
+  const title = `${base}${duplicate ? ` (${product.benefitCode})` : ''} | 급여가격·본인부담금`;
+  const suffix = getPriceSuffix(product);
+  const copays = getCopays(product.benefitPrice);
+  const core = `${base} (${product.benefitCode}) · ${product.manufacturer}. ${getPrimaryPriceLabel(product)} ${formatter.format(product.benefitPrice)}원${suffix}, 15% ${formatter.format(copays.copay15)}원${suffix} · 9% ${formatter.format(copays.copay9)}원${suffix} · 6% ${formatter.format(copays.copay6)}원${suffix}.`;
+  const specs = [
+    product.dimensions?.trim() ? `규격 ${product.dimensions.trim()}` : '',
+    product.material?.trim() ? `재질 ${product.material.trim()}` : '',
+    typeof product.weightKg === 'number' && Number.isFinite(product.weightKg) && product.weightKg > 0 ? `중량 ${product.weightKg}kg` : '',
+  ].filter(Boolean);
+  // Add whole verified facts only; do not truncate a measurement or infer missing specifications.
+  let description = core;
+  for (const spec of specs) {
+    if (description.length + spec.length + 2 <= 170) description += ` ${spec}.`;
+  }
+  return { title, description };
+}
+
 export function generateStaticParams() {
   return publishedProducts.map((product) => ({ slug: product.slug }));
 }
@@ -57,15 +85,11 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!product) return {};
 
   const displayTitle = getProductDisplayTitle(product);
-  const mode = getBenefitMode(product);
-  const modeText = mode === 'RENTAL' ? '월 대여 본인부담금' : '본인부담금';
-  const priceSuffix = getPriceSuffix(product);
-  const copays = getCopays(product.benefitPrice);
   const media = getProductMedia(product);
-  const description = `${displayTitle}(${product.benefitCode}) ${product.category}. ${product.manufacturer}. ${getPrimaryPriceLabel(product)} ${formatter.format(product.benefitPrice)}원${priceSuffix}, 본인부담금 15% ${formatter.format(copays.copay15)}원${priceSuffix}·9% ${formatter.format(copays.copay9)}원${priceSuffix}·6% ${formatter.format(copays.copay6)}원${priceSuffix}.`;
+  const { title, description } = buildProductSearchMetadata(product, publishedProducts);
 
   return {
-    title: `${displayTitle} ${modeText}·급여가격`,
+    title,
     description,
     alternates: { canonical: `/products/${product.slug}` },
     robots: isSearchOnlyProduct(product) ? { index: false, follow: true } : { index: true, follow: true },
