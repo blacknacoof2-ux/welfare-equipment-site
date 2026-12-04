@@ -16,9 +16,36 @@ import {
   getPriceSuffix,
   getPrimaryPriceLabel,
   publishedProducts,
+  type Product,
 } from '@/lib/products';
 
 const formatter = new Intl.NumberFormat('ko-KR');
+
+function selectRelatedProducts(product: Product, peers: Product[]): Product[] {
+  const mode = getBenefitMode(product);
+  const ordered = peers
+    .filter((item) => item.category === product.category && !isSearchOnlyProduct(item) && item.status === 'ACTIVE')
+    .sort((a, b) => getBenefitMode(a).localeCompare(getBenefitMode(b))
+      || a.benefitPrice - b.benefitPrice || a.slug.localeCompare(b.slug));
+  const currentIndex = ordered.findIndex((item) => item.slug === product.slug);
+  const selected = new Map<string, Product>();
+  const add = (item: Product | undefined) => {
+    if (item && item.slug !== product.slug && selected.size < 4) selected.set(item.slug, item);
+  };
+  // Preserve links across the category, even when many products share a price.
+  if (currentIndex >= 0 && ordered.length > 1) {
+    add(ordered[(currentIndex + 1) % ordered.length]);
+    add(ordered[(currentIndex + ordered.length - 1) % ordered.length]);
+  }
+  // Fill remaining slots with comparable benefit modes and nearby prices.
+  const ranked = [...ordered].sort((a, b) =>
+    Number(getBenefitMode(b) === mode) - Number(getBenefitMode(a) === mode)
+    || Math.abs(a.benefitPrice - product.benefitPrice) - Math.abs(b.benefitPrice - product.benefitPrice)
+    || Number(b.manufacturer === product.manufacturer) - Number(a.manufacturer === product.manufacturer)
+    || a.slug.localeCompare(b.slug));
+  for (const item of ranked) add(item);
+  return [...selected.values()];
+}
 
 export function generateStaticParams() {
   return publishedProducts.map((product) => ({ slug: product.slug }));
@@ -73,9 +100,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const categoryPeers = publishedProducts.filter(
     (item) => item.category === product.category,
   );
-  const relatedProducts = categoryPeers.filter(
-    (item) => item.slug !== product.slug,
-  ).slice(0, 4);
+  const relatedProducts = selectRelatedProducts(product, categoryPeers);
   const categoryPrices = categoryPeers.map((item) => item.benefitPrice);
   const categoryMinPrice = Math.min(...categoryPrices);
   const categoryMaxPrice = Math.max(...categoryPrices);
