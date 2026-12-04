@@ -54,3 +54,13 @@ https://developers.cloudflare.com/workers/static-assets/binding/
 - Expected: register an inactive Worker version only after all build/runtime gates pass. Do not activate or change DNS, routes, or CRM bindings.
 - No production credentials, data, SMTP, or consultation writes. Preview URLs and workers.dev remain disabled. Do not merge generated autoconfig PRs.
 - This documentation-only commit triggers the first connected Cloudflare build. Cloudflare-side result and active deployment ID must be checked separately.
+
+## SEO-10D: Cloudflare synthetic CRM bridge candidate (2026-12-04)
+
+- GitHub build-only run 47278567478 passed: 390 static pages, 29 policy checks, 31 HTTP checks including 5 mock RPC checks.
+- Exact service: CRM_BRIDGE -> atomcare-welfare-v2#WelfareIntakeBridge.
+- Build and local test use an isolated mock, not the production CRM.
+- The remote upload gate remains versions upload only. Do not activate automatically.
+- Actual probe requires a separately configured random BRIDGE_PROBE_TOKEN runtime secret; without it the probe returns 404. Never commit or log the token. The probe sends only a fixed synthetic marker, no customer fields, storage, or mail.
+- Keep the original operating domain, DNS, customer data, CRM report/email settings and public consultation intake unchanged.
+- This documentation-only commit triggers the connected preview Worker build. Actual Cloudflare upload, binding and RPC result need separate confirmation.
