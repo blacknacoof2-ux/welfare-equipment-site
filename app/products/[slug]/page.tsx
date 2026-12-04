@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import ProductCard from '@/components/ProductCard';
 import ProductDetailContent from '@/components/ProductDetailContent';
 import ProductDetailVisual from '@/components/ProductDetailVisual';
-import { ProductDetailMedia, ProductHeroGallery } from '@/components/ProductMedia';
+import { getDisplayHeroUrl, ProductDetailMedia, ProductHeroGallery } from '@/components/ProductMedia';
 import { categories } from '@/lib/all-categories';
 import { getBenefitModeEmoji, getBenefitModeLabel, getCategoryEmoji } from '@/lib/category-ui';
 import { getProductDisplayTitle, isSameProductNameAndModel } from '@/lib/product-display';
@@ -87,6 +87,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const displayTitle = getProductDisplayTitle(product);
   const media = getProductMedia(product);
   const { title, description } = buildProductSearchMetadata(product, publishedProducts);
+  const heroUrl = getDisplayHeroUrl(product, media?.heroUrl);
 
   return {
     title,
@@ -97,13 +98,14 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       title: `${displayTitle} | ${product.category}`,
       description,
       type: 'website',
-      ...(media?.heroUrl ? { images: [{ url: media.heroUrl, alt: `${displayTitle} 제품사진` }] } : {}),
+      url: `/products/${product.slug}`,
+      ...(heroUrl ? { images: [{ url: heroUrl, alt: `${displayTitle} 제품사진` }] } : {}),
     },
     twitter: {
       card: 'summary_large_image',
       title: `${displayTitle} | ${product.category}`,
       description,
-      ...(media?.heroUrl ? { images: [media.heroUrl] } : {}),
+      ...(heroUrl ? { images: [heroUrl] } : {}),
     },
   };
 }
@@ -139,9 +141,9 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const categoryUrl = category ? `${baseUrl}/categories/${category.slug}` : `${baseUrl}/products`;
   const productUrl = `${baseUrl}/products/${product.slug}`;
   const media = getProductMedia(product);
-  const structuredImages = media
-    ? [media.heroUrl, ...media.galleryUrls, ...media.detailUrls]
-    : [];
+  // Use the same audited hero shown to visitors, not unrendered supplier detail sheets.
+  const heroUrl = getDisplayHeroUrl(product, media?.heroUrl);
+  const structuredImages = heroUrl ? [heroUrl] : [];
   const categoryEmoji = getCategoryEmoji(product.category);
 
   const additionalProperty = [
@@ -165,6 +167,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const productLd = benefitMode === 'RENTAL' ? null : {
     '@context': 'https://schema.org',
     '@type': 'Product',
+    '@id': `${productUrl}#product`,
     name: displayTitle,
     model: product.model,
     brand: { '@type': 'Brand', name: product.manufacturer },
@@ -195,8 +198,8 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
   return (
     <section className="section">
-      {productLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productLd) }} />}
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }} />
+      {productLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productLd).replace(/</g, '\\u003c') }} />}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd).replace(/</g, '\\u003c') }} />
 
       <nav aria-label="breadcrumb" className="muted" style={{ marginBottom: 16 }}>
         <Link href="/">홈</Link> · {category ? <Link href={`/categories/${category.slug}`}>{product.category}</Link> : <Link href="/products">복지용구</Link>} · <span>{displayTitle}</span>
